@@ -1,0 +1,19 @@
+.{
+    .name = .zsameboy,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0xab2f510bd7504029,
+    .dependencies = .{
+        .sameboy = .{
+            .url = "https://github.com/LIJI32/SameBoy/archive/refs/tags/v1.0.3.tar.gz",
+            .hash = "N-V-__8AANypsADbSpxXLhNPDxLwc4d8_HEDP-HBzAqijQZs",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "LICENSE",
+        "README.md",
+        "src",
+    },
+}
