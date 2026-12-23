@@ -6,8 +6,8 @@ Zig bindings for the core of [SameBoy](https://github.com/LIJI32/SameBoy), a Gam
 
 Add the package to `build.zig.zon`:
 
-```zig
-.zsameboy = .{ .path = "../zsameboy" },
+```sh
+zig fetch --save git+https://github.com/Fahien/zsameboy
 ```
 
 Import its module in `build.zig`:
