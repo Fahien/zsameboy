@@ -52,6 +52,32 @@ const Vblank = *const fn (*GB_gameboy, c_uint) callconv(.c) void;
 /// SameBoy calls `callback` at the start of every vertical blank, even with rendering disabled.
 extern fn GB_set_vblank_callback(gb: *GB_gameboy, callback: ?Vblank) callconv(.c) void;
 
+/// SameBoy calls `callback` to turn a color into the 32 bits that it stores in a pixel.
+const RgbEncode = *const fn (*GB_gameboy, r: u8, g: u8, b: u8) callconv(.c) Rgba8;
+
+extern fn GB_set_rgb_encode_callback(gb: *GB_gameboy, callback: ?RgbEncode) callconv(.c) void;
+
+/// SameBoy draws every line into `output`, which holds one pixel per screen dot.
+extern fn GB_set_pixels_output(gb: *GB_gameboy, output: [*]Rgba8) callconv(.c) void;
+
+/// A color with four channels of 8 bits each. The console has no alpha, so every color is opaque.
+///
+/// The fields fill the number from the low bits up. On a little-endian machine, the bytes in memory
+/// are red, green, blue and alpha, the order that an HTML canvas reads.
+///
+/// It is packed because SameBoy's C code handles a pixel as a `uint32_t`.
+/// C may return an `extern struct` in another way than a number, and WebAssembly does.
+pub const Rgba8 = packed struct(u32) { r: u8, g: u8, b: u8, a: u8 = 0xFF };
+
+/// The picture that the emulator draws.
+pub const Screen = struct {
+    pub const width = 160;
+    pub const height = 144;
+
+    /// The rows run from top to bottom. The screen is black until the emulator draws.
+    pixels: [height][width]Rgba8 = @splat(@splat(.{ .r = 0, .g = 0, .b = 0 })),
+};
+
 /// Counts the frames that the emulator has finished.
 pub const FrameCounter = struct { frame_count: u64 = 0 };
 
@@ -122,7 +148,19 @@ pub const Gb = struct {
         GB_set_user_data(self.gb, counter);
         GB_set_vblank_callback(self.gb, countFrame);
     }
+
+    /// Draws every frame into `screen` from now on. Without a screen the emulator skips the drawing.
+    pub fn attachScreen(self: *Gb, screen: *Screen) void {
+        GB_set_pixels_output(self.gb, &screen.pixels[0]);
+        GB_set_rgb_encode_callback(self.gb, encodeRgba8);
+        GB_set_rendering_disabled(self.gb, false);
+    }
 };
+
+/// SameBoy calls this once for each shade when `attachScreen` runs, then copies the results into the pixels.
+fn encodeRgba8(_: *GB_gameboy, r: u8, g: u8, b: u8) callconv(.c) Rgba8 {
+    return .{ .r = r, .g = g, .b = b };
+}
 
 /// SameBoy calls this at the start of every vertical blank.
 fn countFrame(raw_gb: *GB_gameboy, _: c_uint) callconv(.c) void {
@@ -211,4 +249,32 @@ test "a frame lasts 140448 ticks" {
 
     // Ten frames, give or take one instruction at each end.
     try std.testing.expectApproxEqAbs(10.0 * 140448.0, @as(f64, @floatFromInt(ticks - start)), 48.0);
+}
+
+test "the screen shows the logo of the ROM in black on white" {
+    // The game starts at 0x0100 and jumps to itself. Its logo is one black bar.
+    var rom: [0x8000]u8 = @splat(0);
+    rom[0x0100..0x0102].* = .{ 0x18, 0xFE };
+    @memset(rom[0x0104..0x0134], 0xFF);
+
+    var gb = Gb.init(.dmg_b);
+    defer gb.deinit();
+    gb.loadBootRom(@embedFile("dmg_boot.bin"));
+    gb.loadRom(&rom);
+    var screen: Screen = .{};
+    gb.attachScreen(&screen);
+
+    // The boot ROM scrolls the logo to the middle of the screen, and the game leaves it there.
+    var ticks: u64 = 0;
+    while (ticks < 400 * 140448) ticks += gb.run();
+
+    const white: Rgba8 = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+    const black: Rgba8 = .{ .r = 0, .g = 0, .b = 0 };
+    try std.testing.expectEqual(white, screen.pixels[0][0]);
+    try std.testing.expectEqual(black, screen.pixels[Screen.height / 2][Screen.width / 2]);
+}
+
+test "the bytes of a color are red, green, blue and alpha" {
+    const orange: Rgba8 = .{ .r = 0xFF, .g = 0x80, .b = 0x00 };
+    try std.testing.expectEqualSlices(u8, &.{ 0xFF, 0x80, 0x00, 0xFF }, std.mem.asBytes(&orange));
 }
